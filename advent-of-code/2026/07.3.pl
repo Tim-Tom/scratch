@@ -1,10 +1,14 @@
 use strict;
 use warnings;
 
-use v5.28;
+use v5.44;
 use experimental qw(signatures);
 
 use Data::Printer;
+
+use POSIX qw(lround);
+use PDL;
+use PDL::LinearAlgebra;
 
 my %vars;
 
@@ -57,52 +61,17 @@ for my $i (keys @eqX) {
   $Y[$i][-1] = $y[-1];
 }
 
-sub rref {
-  my ($in, $tol) = @_;
-  $tol //= 1e-9;
-  my $rows = @$in;
-  return ($in, []) unless $rows;
-  my $cols = @{$in->[0]};
-  my $lead = 0;
-  my @pivots;
-  for (my $row = 0; $row < $rows && $lead < $cols; ) {
-    my $piv = $row;
-    my $best = abs($in->[$row][$lead]);
-    for my $r ($row + 1 .. $rows - 1) {
-      my $v = abs($in->[$r][$lead]);
-      if ($v > $best) { $best = $v; $piv = $r }
-    }
-    if ($best <= $tol) { $lead++; next }
-    @$in[$row, $piv] = @$in[$piv, $row] if $piv != $row;
-    my $div = $in->[$row][$lead];
-    $in->[$row][$_] /= $div for $lead .. $cols - 1;
-    for my $r (0 .. $rows - 1) {
-      next if $r == $row;
-      my $f = $in->[$r][$lead];
-      next if abs($f) <= $tol;
-      $in->[$r][$_] -= $f * $in->[$row][$_] for $lead .. $cols - 1;
-    }
-    push @pivots, $lead++;
-    $row++;
-  }
-  for my $r (@$in) {
-    $_ = 0 for grep { abs($_) <= $tol } @$r;
-  }
-  return @pivots;
+sub solve ($rows) {
+  my $M = pdl($rows);
+  my $A = $M->slice('0:-2')->sever;
+  my $b = $M->slice('-1')->sever;
+  return mllsy($A, $b)->flat;
 }
 
-my @xp = rref(\@X);
-my %xpr = map { $xp[$_] => $_ } keys @xp;
-my @yp = rref(\@Y);
-my %ypr = map { $yp[$_] => $_ } keys @yp;
+my $x = solve(\@X);
+my $y = solve(\@Y);
 
 for my $var (qw(SHOVEL X)) {
-  my $i = $vars{$var};
-  my $xpr = $xpr{$i};
-  my $ypr = $ypr{$i};
-  if (!defined $xpr) { say "$var is free"; next }
-  if (!defined $xpr) { say "$var is free"; next }
-  my $x = $X[$xpr][-1];
-  my $y = $Y[$ypr][-1];
-  say "$var = $x,$y";
+  my $i = $vars{$var} // die "no variable $var";
+  say "$var = ", lround($x->at($i)), ",", lround($y->at($i));
 }
